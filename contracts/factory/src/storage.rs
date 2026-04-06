@@ -114,10 +114,11 @@ pub fn get_pairs_count(env: &Env) -> u32 {
 }
 
 /// Increment pairs count and return new count
-pub fn increment_pairs_count(env: &Env) -> u32 {
-    let count = get_pairs_count(env) + 1;
-    env.storage().instance().set(&DataKey::PairsCount, &count);
-    count
+pub fn increment_pairs_count(env: &Env) -> Result<u32, AstroSwapError> {
+    let count = get_pairs_count(env);
+    let new_count = count.checked_add(1).ok_or(AstroSwapError::Overflow)?;
+    env.storage().instance().set(&DataKey::PairsCount, &new_count);
+    Ok(new_count)
 }
 
 /// Get the launchpad address (Astro-Shiba)

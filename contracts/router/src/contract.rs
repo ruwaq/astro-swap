@@ -234,6 +234,9 @@ impl AstroSwapRouter {
         amount_b_min: i128,
         deadline: u64,
     ) -> Result<(i128, i128, i128), AstroSwapError> {
+        // Acquire reentrancy guard
+        let _guard = ReentrancyGuard::acquire(&env, is_locked, set_locked)?;
+
         // Verify contract is initialized
         Self::require_initialized(&env)?;
 
@@ -318,6 +321,9 @@ impl AstroSwapRouter {
         amount_b_min: i128,
         deadline: u64,
     ) -> Result<(i128, i128), AstroSwapError> {
+        // Acquire reentrancy guard
+        let _guard = ReentrancyGuard::acquire(&env, is_locked, set_locked)?;
+
         // Verify contract is initialized
         Self::require_initialized(&env)?;
 

@@ -3,6 +3,7 @@
 //!
 //! Using modern #[contractevent] macro for type-safe event emission
 
+use astroswap_shared::math::{safe_add, safe_sub};
 use astroswap_shared::AstroSwapError;
 use soroban_sdk::{contractevent, Address, Env, String};
 
@@ -111,8 +112,8 @@ pub fn transfer(
     }
 
     // Update balances
-    set_balance(env, from, from_balance - amount);
-    set_balance(env, to, get_balance(env, to) + amount);
+    set_balance(env, from, safe_sub(from_balance, amount)?);
+    set_balance(env, to, safe_add(get_balance(env, to), amount)?);
 
     // Extend TTL for both accounts
     extend_balance_ttl(env, from);
@@ -157,11 +158,11 @@ pub fn transfer_from(
     }
 
     // Update allowance
-    set_allowance(env, from, spender, current_allowance - amount);
+    set_allowance(env, from, spender, safe_sub(current_allowance, amount)?);
 
     // Update balances
-    set_balance(env, from, from_balance - amount);
-    set_balance(env, to, get_balance(env, to) + amount);
+    set_balance(env, from, safe_sub(from_balance, amount)?);
+    set_balance(env, to, safe_add(get_balance(env, to), amount)?);
 
     // Extend TTL for balances and allowance
     extend_balance_ttl(env, from);
@@ -215,11 +216,11 @@ pub fn mint(env: &Env, to: &Address, amount: i128) -> Result<(), AstroSwapError>
     }
 
     // Update total supply
-    let new_supply = get_total_supply(env) + amount;
+    let new_supply = safe_add(get_total_supply(env), amount)?;
     set_total_supply(env, new_supply);
 
     // Update recipient balance
-    set_balance(env, to, get_balance(env, to) + amount);
+    set_balance(env, to, safe_add(get_balance(env, to), amount)?);
     extend_balance_ttl(env, to);
 
     // Emit mint event
@@ -245,11 +246,11 @@ pub fn burn(env: &Env, from: &Address, amount: i128) -> Result<(), AstroSwapErro
     }
 
     // Update total supply
-    let new_supply = get_total_supply(env) - amount;
+    let new_supply = safe_sub(get_total_supply(env), amount)?;
     set_total_supply(env, new_supply);
 
     // Update sender balance
-    set_balance(env, from, from_balance - amount);
+    set_balance(env, from, safe_sub(from_balance, amount)?);
     extend_balance_ttl(env, from);
 
     // Emit burn event
@@ -283,7 +284,7 @@ pub fn burn_from(
     }
 
     // Update allowance
-    set_allowance(env, from, spender, current_allowance - amount);
+    set_allowance(env, from, spender, safe_sub(current_allowance, amount)?);
 
     // Extend TTL for allowance
     extend_allowance_ttl(env, from, spender);

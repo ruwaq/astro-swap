@@ -68,22 +68,6 @@ impl AstroSwapPair {
         Ok(())
     }
 
-    // ==================== Reentrancy Guard ====================
-
-    /// Internal function to acquire reentrancy lock
-    fn acquire_lock(env: &Env) -> Result<(), AstroSwapError> {
-        if is_locked(env) {
-            return Err(AstroSwapError::Reentrancy);
-        }
-        set_locked(env, true);
-        Ok(())
-    }
-
-    /// Internal function to release reentrancy lock
-    fn release_lock(env: &Env) {
-        set_locked(env, false);
-    }
-
     /// Verify contract is not paused
     fn require_not_paused(env: &Env) -> Result<(), AstroSwapError> {
         if is_paused(env) {
@@ -213,13 +197,12 @@ impl AstroSwapPair {
             return Err(AstroSwapError::DeadlineExpired);
         }
 
-        // Reentrancy guard
-        Self::acquire_lock(&env)?;
+        // RAII reentrancy guard - lock automatically released when _guard goes out of scope
+        let _guard = ReentrancyGuard::acquire(&env, is_locked, set_locked)?;
 
         user.require_auth();
 
         if amount_0_desired <= 0 || amount_1_desired <= 0 {
-            Self::release_lock(&env);
             return Err(AstroSwapError::InvalidAmount);
         }
 
@@ -239,7 +222,6 @@ impl AstroSwapPair {
             if amount_1_optimal <= amount_1_desired {
                 // Verify minimum amount requirement (slippage protection)
                 if amount_1_optimal < amount_1_min {
-                    Self::release_lock(&env);
                     return Err(AstroSwapError::MinimumNotMet);
                 }
                 (amount_0_desired, amount_1_optimal)
@@ -248,7 +230,6 @@ impl AstroSwapPair {
                     astroswap_shared::quote(amount_1_desired, reserve_1, reserve_0)?;
                 // Verify minimum amount requirements (slippage protection)
                 if amount_0_optimal > amount_0_desired || amount_0_optimal < amount_0_min {
-                    Self::release_lock(&env);
                     return Err(AstroSwapError::MinimumNotMet);
                 }
                 (amount_0_optimal, amount_1_desired)
@@ -307,9 +288,6 @@ impl AstroSwapPair {
 
         extend_instance_ttl(&env);
 
-        // Release reentrancy lock
-        Self::release_lock(&env);
-
         Ok((amount_0, amount_1, shares))
     }
 
@@ -346,19 +324,17 @@ impl AstroSwapPair {
             return Err(AstroSwapError::DeadlineExpired);
         }
 
-        // Reentrancy guard
-        Self::acquire_lock(&env)?;
+        // RAII reentrancy guard - lock automatically released when _guard goes out of scope
+        let _guard = ReentrancyGuard::acquire(&env, is_locked, set_locked)?;
 
         user.require_auth();
 
         if shares <= 0 {
-            Self::release_lock(&env);
             return Err(AstroSwapError::InvalidAmount);
         }
 
         let user_balance = get_balance(&env, &user);
         if user_balance < shares {
-            Self::release_lock(&env);
             return Err(AstroSwapError::InsufficientBalance);
         }
 
@@ -371,7 +347,6 @@ impl AstroSwapPair {
 
         // Check minimums (slippage protection)
         if amount_0 < amount_0_min || amount_1 < amount_1_min {
-            Self::release_lock(&env);
             return Err(AstroSwapError::MinimumNotMet);
         }
 
@@ -415,9 +390,6 @@ impl AstroSwapPair {
         );
 
         extend_instance_ttl(&env);
-
-        // Release reentrancy lock
-        Self::release_lock(&env);
 
         Ok((amount_0, amount_1))
     }
@@ -492,6 +464,11 @@ impl AstroSwapPair {
             return Err(AstroSwapError::SlippageExceeded);
         }
 
+        // Update reserves BEFORE external calls (Checks-Effects-Interactions pattern)
+        let (new_reserve_0, new_reserve_1) =
+            update_reserves_swap(reserve_in, reserve_out, amount_in, amount_out, is_token_0_in)?;
+        set_reserves(&env, new_reserve_0, new_reserve_1);
+
         // Transfer input tokens from user
         let token_in_client = token::Client::new(&env, &token_in);
         token_in_client.transfer(&user, env.current_contract_address(), &amount_in);
@@ -500,11 +477,6 @@ impl AstroSwapPair {
         let token_out = if is_token_0_in { &token_1 } else { &token_0 };
         let token_out_client = token::Client::new(&env, token_out);
         token_out_client.transfer(&env.current_contract_address(), &user, &amount_out);
-
-        // Update reserves (with overflow/underflow protection)
-        let (new_reserve_0, new_reserve_1) =
-            update_reserves_swap(reserve_in, reserve_out, amount_in, amount_out, is_token_0_in)?;
-        set_reserves(&env, new_reserve_0, new_reserve_1);
 
         // Verify k invariant (should increase slightly due to fees)
         let (orig_reserve_0, orig_reserve_1) = if is_token_0_in {
@@ -572,8 +544,8 @@ impl AstroSwapPair {
             return Err(AstroSwapError::DeadlineExpired);
         }
 
-        // Reentrancy guard
-        Self::acquire_lock(&env)?;
+        // RAII reentrancy guard - lock automatically released when _guard goes out of scope
+        let _guard = ReentrancyGuard::acquire(&env, is_locked, set_locked)?;
 
         let token_0 = get_token_0(&env)?;
         let token_1 = get_token_1(&env)?;
@@ -591,7 +563,6 @@ impl AstroSwapPair {
         } else if token_in == token_1 {
             false
         } else {
-            Self::release_lock(&env);
             return Err(AstroSwapError::InvalidToken);
         };
 
@@ -600,7 +571,6 @@ impl AstroSwapPair {
             match safe_sub(balance_0, reserve_0) {
                 Ok(amt) if amt > 0 => amt,
                 _ => {
-                    Self::release_lock(&env);
                     return Err(AstroSwapError::InvalidAmount);
                 }
             }
@@ -608,7 +578,6 @@ impl AstroSwapPair {
             match safe_sub(balance_1, reserve_1) {
                 Ok(amt) if amt > 0 => amt,
                 _ => {
-                    Self::release_lock(&env);
                     return Err(AstroSwapError::InvalidAmount);
                 }
             }
@@ -623,7 +592,6 @@ impl AstroSwapPair {
         // SECURITY: Validate minimum trade amount to prevent dust attacks
         // This check was missing before, allowing small trades to bypass minimum validation
         if amount_in < MIN_TRADE_AMOUNT {
-            Self::release_lock(&env);
             return Err(AstroSwapError::AmountBelowMinimum);
         }
 
@@ -632,14 +600,12 @@ impl AstroSwapPair {
         let amount_out = match get_amount_out(amount_in, reserve_in, reserve_out, fee_bps) {
             Ok(out) => out,
             Err(e) => {
-                Self::release_lock(&env);
                 return Err(e);
             }
         };
 
         // Check slippage
         if amount_out < min_out {
-            Self::release_lock(&env);
             return Err(AstroSwapError::SlippageExceeded);
         }
 
@@ -660,7 +626,6 @@ impl AstroSwapPair {
 
         // Verify k invariant (with overflow protection)
         if !verify_k_invariant(new_balance_0, new_balance_1, reserve_0, reserve_1)? {
-            Self::release_lock(&env);
             return Err(AstroSwapError::KInvariantViolation);
         }
 
@@ -668,9 +633,6 @@ impl AstroSwapPair {
         emit_swap(&env, &to, &token_in, token_out, amount_in, amount_out);
 
         extend_instance_ttl(&env);
-
-        // Release reentrancy lock
-        Self::release_lock(&env);
 
         Ok((amount_in, amount_out))
     }
@@ -718,7 +680,8 @@ impl AstroSwapPair {
         let factory = get_factory(&env)?;
         factory.require_auth();
 
-        Self::acquire_lock(&env)?;
+        // RAII reentrancy guard - lock automatically released when _guard goes out of scope
+        let _guard = ReentrancyGuard::acquire(&env, is_locked, set_locked)?;
 
         let token_0 = get_token_0(&env)?;
         let token_1 = get_token_1(&env)?;
@@ -747,8 +710,6 @@ impl AstroSwapPair {
                 &excess_1,
             );
         }
-
-        Self::release_lock(&env);
         extend_instance_ttl(&env);
 
         Ok(())

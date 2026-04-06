@@ -233,7 +233,6 @@ jobs:
       - name: Run tests
         working-directory: sdk
         run: pnpm test
-        continue-on-error: true
 
       - name: Test summary
         if: always()

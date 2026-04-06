@@ -138,7 +138,7 @@ impl AstroSwapFactory {
         set_pair(&env, &token_0, &token_1, &pair_address);
 
         // Add to list and get index
-        let pair_index = increment_pairs_count(&env);
+        let pair_index = increment_pairs_count(&env)?;
         add_pair_to_list(&env, &pair_address, pair_index - 1);
 
         // Emit event
